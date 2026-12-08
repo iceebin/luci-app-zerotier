@@ -1,1 +1,61 @@
+name: Build ImmortalWrt ramips mt7621 25.12-SNAPSHOT
 
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential clang flex bison g++ gawk \
+          gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+          python3 python3-setuptools rsync swig unzip wget file
+
+      - name: Cache build dir
+        uses: actions/cache@v4
+        with:
+          path: |
+            feeds
+            staging_dir
+            build_dir
+            dl
+          key: ${{ runner.os }}-mt7621-${{ hashFiles('feeds.conf.default', '.config') }}
+          restore-keys: |
+            ${{ runner.os }}-mt7621-
+
+      - name: Load config for ramips mt7621
+        run: |
+          # 如果你本地已经导出好 .config，直接复制
+          # cp configs/mt7621.config .config
+          # 如果要临时生成默认（仅参考，官方不是这个）
+          make defconfig
+          cat >> .config <<EOF
+          CONFIG_TARGET_ramips=y
+          CONFIG_TARGET_ramips_mt7621=y
+          # 在这里追加你要的设备、包
+          EOF
+
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Download source
+        run: make download -j$(nproc)
+
+      - name: Build firmware
+        run: make -j$(nproc) V=s
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mt7621-firmware
+          path: bin/targets/ramips/mt7621/
