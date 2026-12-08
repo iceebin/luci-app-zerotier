@@ -117,25 +117,31 @@ jobs:
       - name: Enable the nonfree Controller in the ZeroTier package
         working-directory: sdk
         run: |
-          zt_makefile="feeds/packages/net/zerotier/Makefile"
-          if [ ! -f "$zt_makefile" ]; then
-            echo "ZeroTier Makefile not found: $zt_makefile" >&2
+          zt_makefile="$(find feeds/packages -maxdepth 3 -type f -path '*/zerotier/Makefile' -print -quit)"
+          if [ -z "$zt_makefile" ] || [ ! -f "$zt_makefile" ]; then
+            echo "ZeroTier Makefile not found under feeds/packages" >&2
+            find feeds/packages -maxdepth 3 -name Makefile -path '*zerotier*' -print >&2
             exit 1
           fi
+          echo "Patching $zt_makefile"
 
           # Upstream hardcodes ZT_NONFREE=0, which strips the controller from
           # the binary. Flip it to 1 so /controller endpoints exist on 9993.
-          sed -i 's/^\(\s*\)ZT_NONFREE=0$/\1ZT_NONFREE=1/' "$zt_makefile"
+          # The upstream line ends with " \" (make continuation), so match the
+          # assignment itself instead of anchoring to end of line.
+          sed -i 's/ZT_NONFREE=0/ZT_NONFREE=1/' "$zt_makefile"
           if ! grep -q 'ZT_NONFREE=1' "$zt_makefile" || grep -q 'ZT_NONFREE=0' "$zt_makefile"; then
             echo "Failed to switch ZT_NONFREE to 1" >&2
+            grep -n 'ZT_NONFREE' "$zt_makefile" >&2
             exit 1
           fi
 
           # Bump the release so apk sees this build as newer than the feed copy
           # (25.12.6 ships 1.16.2-r2) instead of treating it as a downgrade.
-          sed -i 's/^PKG_RELEASE:=2$/PKG_RELEASE:=3/' "$zt_makefile"
+          sed -i 's/^PKG_RELEASE:=.*$/PKG_RELEASE:=3/' "$zt_makefile"
           if ! grep -q '^PKG_RELEASE:=3$' "$zt_makefile"; then
             echo "Failed to bump PKG_RELEASE to 3" >&2
+            grep -n 'PKG_RELEASE' "$zt_makefile" >&2
             exit 1
           fi
 
